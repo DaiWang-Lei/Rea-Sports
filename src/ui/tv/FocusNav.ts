@@ -1,6 +1,6 @@
 /**
  * 电视界面的焦点：摇杆 / 方向键在一屏里的可选项（带 data-focus 的元素）之间移动，A 确定（等于点一下）、B 返回。
- * 往哪个方向移：在那个方向上离当前这一项最近的（横向偏差按两倍算，免得斜着跳到远处）；那边没有了就原地不动、低音一声。
+ * 往哪个方向移：按各项的边算（见 nextIndex），那边没有了就原地不动、低音一声。
  * 鼠标移上去也会选中（鼠标真的动了才算）。默认选中带 data-focus-default 的那一项（没有就第一项）。
  * 带 data-spin 的一项（「◀ 值 ▶」那样的设置）：左右不移动焦点，而是在它上面发一个 tv-spin 事件（detail = −1 / 1），
  * 由面板去改值；点 ◀ / ▶ 也一样。
@@ -76,26 +76,13 @@ export class FocusNav {
       this.spin(cur, dir === 'left' ? -1 : 1);
       return;
     }
-    const a = cur.getBoundingClientRect();
-    const ax = a.left + a.width / 2;
-    const ay = a.top + a.height / 2;
-    let best: HTMLElement | null = null;
-    let bestScore = Infinity;
-    for (const el of this.items) {
-      if (el === cur) continue;
-      const b = el.getBoundingClientRect();
-      const dx = b.left + b.width / 2 - ax;
-      const dy = b.top + b.height / 2 - ay;
-      const along = dir === 'left' ? -dx : dir === 'right' ? dx : dir === 'up' ? -dy : dy;
-      const across = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
-      if (along <= 1) continue;
-      const score = along + 2 * across;
-      if (score < bestScore) {
-        bestScore = score;
-        best = el;
-      }
-    }
-    if (best) this.focus(best);
+    const others = this.items.filter((el) => el !== cur);
+    const i = nextIndex(
+      cur.getBoundingClientRect(),
+      others.map((el) => el.getBoundingClientRect()),
+      dir
+    );
+    if (i >= 0) this.focus(others[i]);
     else this.opts.sound?.('deny');
   }
 
@@ -148,4 +135,57 @@ export class NavRepeat {
     this.step(this.held);
     this.timer = window.setTimeout(() => this.tick(), 140);
   }
+}
+
+/** 一项在屏幕上占的地方（像素） */
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** 选中的那一项会放大一点、弹一下：边上容这么多像素的重叠 */
+const EDGE_SLACK = 8;
+/** 中心对得齐差不到这么多像素算一样齐（排版的零头），取排在前面的 */
+const ALIGN_SLACK = 24;
+
+/**
+ * 往 dir 方向挑下一项（返回下标，没有返回 −1）。按边算，不按中心算——中心算会被很宽的一项带偏
+ * （比如整行宽的「◀ 值 ▶」设置，中心在面板正中，比旁边的按钮还「近」，按右就跳回上面那一行）：
+ *  1. 只看完全在那个方向上的（它的近边越过了当前这一项的远边）；
+ *  2. 和当前这一项在另一个方向上有重叠的（同一行 / 同一列）优先：不重叠的按隔开的距离加两倍罚分；
+ *  3. 再看隔得多远；一样远取和当前这一项中心对得齐的；再一样取排在前面的（一般是主按钮）
+ */
+export function nextIndex(cur: Box, items: readonly Box[], dir: NavDir): number {
+  const across = dir === 'left' || dir === 'right';
+  const mid = (b: Box) => (across ? (b.top + b.bottom) / 2 : (b.left + b.right) / 2);
+  let best = -1;
+  let bestScore = Infinity;
+  let bestOff = Infinity;
+  items.forEach((b, i) => {
+    const gap =
+      dir === 'right'
+        ? b.left - cur.right
+        : dir === 'left'
+          ? cur.left - b.right
+          : dir === 'down'
+            ? b.top - cur.bottom
+            : cur.top - b.bottom;
+    if (gap < -EDGE_SLACK) return;
+    const apart = across
+      ? Math.max(0, b.top - cur.bottom, cur.top - b.bottom)
+      : Math.max(0, b.left - cur.right, cur.left - b.right);
+    const score = Math.max(0, gap) + 2 * apart;
+    const off = Math.abs(mid(b) - mid(cur));
+    if (
+      score < bestScore - 0.5 ||
+      (Math.abs(score - bestScore) <= 0.5 && off < bestOff - ALIGN_SLACK)
+    ) {
+      best = i;
+      bestScore = score;
+      bestOff = off;
+    }
+  });
+  return best;
 }
