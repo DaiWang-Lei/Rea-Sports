@@ -11,7 +11,7 @@ import { buildArena } from './Arena';
 import { avatarsInUse, createAvatarBody, crowdKit } from './avatar/roster';
 import { AvatarView } from './AvatarView';
 import { BallMachineView } from './BallMachineView';
-import { type BallSpin, BallView, type TrailStyle } from './BallView';
+import { type BallPattern, type BallSpin, BallView, type TrailStyle } from './BallView';
 import { Crowd } from './Crowd';
 import { type CupState, CupsView } from './CupsView';
 import { Effects, type ServeCue } from './Effects';
@@ -19,6 +19,7 @@ import type { ReplayFrame } from './Replay';
 import type { AvatarBody } from './avatar/types';
 import type { PaddlePose } from './paddlePose';
 import { buildScenery, SKY } from './Scenery';
+import { UmpireView } from './UmpireView';
 
 /**
  * 相机：近端身后偏上，俯视整张球台（WSR 视角）。调试面板可改。
@@ -92,6 +93,9 @@ export class Renderer {
   readonly ballView: BallView;
   /** 多余的球（多球训练），按需创建 */
   private readonly extraBallViews: BallView[] = [];
+  private ballPattern: BallPattern = 'twotone';
+  /** 场边的裁判和翻分牌（比赛里有，练习、连续回击里收起来） */
+  readonly umpire: UmpireView;
   readonly avatars: Record<Side, AvatarView>;
   readonly machine: BallMachineView;
   /** 看台上的观众 */
@@ -136,8 +140,16 @@ export class Renderer {
     this.machine = new BallMachineView(this.root);
     this.effects = new Effects(this.root);
     this.cupsView = new CupsView(this.root);
+    this.umpire = new UmpireView(this.root);
     this.setSplit(false);
     window.addEventListener('resize', () => this.resize());
+  }
+
+  /** 球上的图案（所有球一起换） */
+  setBallPattern(kind: BallPattern): void {
+    this.ballPattern = kind;
+    this.ballView.setPattern(kind);
+    for (const b of this.extraBallViews) b.setPattern(kind);
   }
 
   /** 换一边的人物（和电脑对打时每个对手有自己的样子）；make(true) = 半透明的那份 */
@@ -207,6 +219,7 @@ export class Renderer {
     this.ballView.style = frame.trail;
     this.ballView.spin = frame.spin;
     this.ballView.update(frame.ball, frame.t, frame.ballVisible);
+    this.umpire.update(frame.t);
 
     this.shown = {
       t: frame.t,
@@ -233,7 +246,7 @@ export class Renderer {
     this.machine.update(frame.machine ?? null);
     const extras = frame.extraBalls ?? [];
     while (this.extraBallViews.length < extras.length)
-      this.extraBallViews.push(new BallView(this.root));
+      this.extraBallViews.push(new BallView(this.root, this.ballPattern));
     this.extraBallViews.forEach((v, i) =>
       v.update(extras[i] ?? frame.ball, frame.t, i < extras.length)
     );

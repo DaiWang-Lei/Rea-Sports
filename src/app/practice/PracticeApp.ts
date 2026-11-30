@@ -44,6 +44,7 @@ import {
   swingLog,
   v3,
 } from './PracticeRecorder';
+import { bindRendererPrefs } from '../shared/rendererPrefs';
 
 // 画面延迟补偿按屏幕记，练习和比赛共用（见 shared/latency；以前存在这里的 latencyByScreen 会被搬过去）
 interface Settings {
@@ -164,11 +165,14 @@ export class PracticeApp {
       canvas.className = 'game-canvas';
       root.appendChild(canvas);
       this.renderer = new Renderer(canvas);
+      bindRendererPrefs(this.renderer);
       this.hud = new Hud(root, { near: '我', far: '发球机' });
       this.sfx = new Sfx();
       this.input = new MotionInput();
     }
     this.sim = this.makeSim();
+    // 练习、连续回击没有裁判
+    this.renderer.umpire.visible = false;
     this.layer = document.createElement('div');
     root.appendChild(this.layer);
     root = this.layer;

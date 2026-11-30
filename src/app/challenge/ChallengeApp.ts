@@ -27,6 +27,7 @@ import { loadPrefs } from '../shared/prefs';
 import { deviceWords, SetupFlow } from '../shared/SetupFlow';
 import { SettingsPanel } from '../shared/settingsView';
 import type { OnlineSession, SessionMsg } from '../online/OnlineSession';
+import { bindRendererPrefs } from '../shared/rendererPrefs';
 
 /** 远程连续回击：两边同时各打各的，比分数（连接由 PlayHost 持有；lobby = 回到远程对打的等待页） */
 export interface OnlineChallenge {
@@ -131,10 +132,13 @@ export class ChallengeApp {
       canvas.className = 'game-canvas';
       root.appendChild(canvas);
       this.renderer = new Renderer(canvas);
+      bindRendererPrefs(this.renderer);
       this.hud = new Hud(root, { near: '你', far: '教练' });
       this.sfx = new Sfx();
       this.input = new MotionInput();
     }
+    // 练习、连续回击没有裁判
+    this.renderer.umpire.visible = false;
     this.layer = document.createElement('div');
     root.appendChild(this.layer);
     root = this.layer;

@@ -20,6 +20,7 @@ import { CROWD_GAIN, loadCrowdVolume } from '../shared/crowdVolume';
 import type { PlayContext, ShellPlayer } from './context';
 import { MainMenu, type Screen, TitleScreen } from './screens';
 import { Showcase } from './Showcase';
+import { bindRendererPrefs } from '../shared/rendererPrefs';
 
 export interface Player extends ShellPlayer {
   avatar: AvatarId;
@@ -56,6 +57,7 @@ export class Shell {
     canvas.className = 'game-canvas';
     root.appendChild(canvas);
     this.renderer = new Renderer(canvas);
+    bindRendererPrefs(this.renderer);
     this.hud = new Hud(root, { near: '', far: '' });
     this.sfx.setCrowd(0.11, 0);
     this.sfx.setCrowdLevel(CROWD_GAIN[loadCrowdVolume()]);
@@ -167,6 +169,8 @@ export class Shell {
     this.renderer.setSplit(false);
     this.renderer.crowd.setFill(1);
     this.renderer.resetAvatar('far');
+    this.renderer.umpire.visible = true;
+    this.renderer.umpire.setScore({ near: 0, far: 0 }, false);
     this.showcase.start();
     this.show(new MainMenu(this));
   }

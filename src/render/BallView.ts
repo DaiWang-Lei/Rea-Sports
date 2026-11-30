@@ -1,15 +1,72 @@
 /**
  * 球、投在台面/地面上的影子（判断远近的关键）、拖尾（高球摇晃 / 扣杀拖影）。
  * 拖尾是一段由粗到细、由浓到淡的管子：每个历史位置一圈顶点，顶点带透明度。
+ * 球上有图案（双色球 / 环线 / 圆点），按旋转转起来，看得出是不转的直球还是上旋、下旋、侧旋：
+ * 真实的旋转每秒几十圈，照实画会像车轮倒转一样看不清，所以按比例放慢（方向不变，转得越凶越快）。
  */
 import * as THREE from 'three';
 import type { Vec3 } from '@/core/vec3';
 import { BALL, TABLE } from '@/sim/constants';
 
 const X_AXIS = new THREE.Vector3(1, 0, 0);
+const TURN_AXIS = new THREE.Vector3();
+const TURN_Q = new THREE.Quaternion();
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
 const VISUAL_SCALE = 1.25;
+
+/** 球上的图案 */
+export type BallPattern = 'twotone' | 'ring' | 'dots';
+
+/**
+ * 画面上的转速（弧度/秒）= 真实转速 × SPIN_VISUAL.k，最多 cap：普通回球（40–110）每秒转半圈到两圈，
+ * 拉冲、搓球（150 以上）都是最快的约 3 圈
+ */
+const SPIN_VISUAL = { k: 0.12, cap: 18 };
+const visualRate = (w: number) =>
+  Math.sign(w) * Math.min(SPIN_VISUAL.cap, SPIN_VISUAL.k * Math.abs(w));
+
+const ORANGE = '#ff8a1f';
+
+/** 球面的贴图（经纬展开：横向是经度，纵向是纬度） */
+function patternTexture(kind: BallPattern): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#ffffff';
+  g.fillRect(0, 0, 256, 128);
+  g.fillStyle = ORANGE;
+  if (kind === 'twotone') g.fillRect(0, 0, 128, 128);
+  else if (kind === 'ring') {
+    // 一条过两极的环（经线一圈）：绕竖直轴、水平轴转都看得出
+    g.fillRect(0, 0, 18, 128);
+    g.fillRect(128, 0, 18, 128);
+  } else {
+    // 赤道上四个、上下各两个圆点
+    for (const [x, y] of [
+      [32, 64],
+      [96, 64],
+      [160, 64],
+      [224, 64],
+      [64, 26],
+      [192, 26],
+      [0, 102],
+      [128, 102],
+      [256, 102],
+    ] as const) {
+      g.beginPath();
+      g.ellipse(x, y, 13, 11, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const PATTERNS: Partial<Record<BallPattern, THREE.CanvasTexture>> = {};
+const texture = (kind: BallPattern) => (PATTERNS[kind] ??= patternTexture(kind));
 const TRAIL_POINTS = 16;
 /** 拖尾每一圈的顶点数 */
 const RADIAL = 6;
@@ -48,13 +105,21 @@ export class BallView {
   private readonly history: Array<{ p: Vec3; t: number }> = [];
   style: TrailStyle = 'normal';
   spin: BallSpin = { top: 0, side: 0 };
+  private readonly material: THREE.MeshStandardMaterial;
+  private lastT = NaN;
 
-  constructor(root: THREE.Object3D) {
+  constructor(root: THREE.Object3D, pattern: BallPattern = 'twotone') {
+    // 太阳在远端身后，看到的多是球的背光面：自发光调高，保持亮（自发光也按图案上色）
+    this.material = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0x9a9a9a,
+      roughness: 0.35,
+    });
     this.ball = new THREE.Mesh(
       new THREE.SphereGeometry(BALL.radius * VISUAL_SCALE, 24, 16),
-      // 太阳在远端身后，看到的多是球的背光面：自发光调高，保持白亮
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9a9a9a, roughness: 0.35 })
+      this.material
     );
+    this.setPattern(pattern);
     root.add(this.ball);
 
     this.shadowMat = new THREE.MeshBasicMaterial({
@@ -100,15 +165,24 @@ export class BallView {
     this.history.length = 0;
   }
 
+  setPattern(kind: BallPattern): void {
+    const tex = texture(kind);
+    this.material.map = tex;
+    this.material.emissiveMap = tex;
+    this.material.needsUpdate = true;
+  }
+
   update(p: Vec3, t: number, visible: boolean): void {
     this.ball.visible = visible;
     this.shadow.visible = visible;
     this.trail.visible = visible;
     if (!visible) {
       this.history.length = 0;
+      this.lastT = NaN;
       return;
     }
     this.ball.position.set(p.x, p.y, p.z);
+    this.turn(p, t);
 
     // 影子：在台面范围内投到台面上，否则投到地面
     const overTable =
@@ -129,6 +203,30 @@ export class BallView {
     while (this.history.length > 2 && t - this.history[0].t > st.keep) this.history.shift();
     while (this.history.length > TRAIL_POINTS) this.history.shift();
     this.buildTrail(t, st);
+  }
+
+  /**
+   * 球按旋转转一点（放慢后的转速）：上旋的转轴水平、垂直于飞行方向（ẑ × 飞行方向），侧旋绕竖直轴；
+   * 飞行方向取上一个位置到这一个位置
+   */
+  private turn(p: Vec3, t: number): void {
+    const dt = Number.isNaN(this.lastT) ? 0 : Math.max(0, Math.min(0.05, t - this.lastT));
+    this.lastT = t;
+    const last = this.history[this.history.length - 1]?.p;
+    if (!dt || !last) return;
+    let dx = p.x - last.x;
+    let dy = p.y - last.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1e-5) return;
+    dx /= d;
+    dy /= d;
+    const top = visualRate(this.spin.top);
+    const side = visualRate(this.spin.side);
+    TURN_AXIS.set(-dy * top, dx * top, side);
+    const rate = TURN_AXIS.length();
+    if (rate < 1e-3) return;
+    TURN_Q.setFromAxisAngle(TURN_AXIS.divideScalar(rate), rate * dt);
+    this.ball.quaternion.premultiply(TURN_Q);
   }
 
   /** 每个历史位置一圈顶点：越旧越细、越淡（最新一圈和球一样粗，藏在球里） */

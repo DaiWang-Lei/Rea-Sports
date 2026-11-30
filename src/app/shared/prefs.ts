@@ -1,5 +1,8 @@
+import type { BallPattern } from '@/render/BallView';
+
 /**
- * 玩家的偏好（存在本机，设置页里改，各个玩法都读）：两个人各自的持拍手、击球宽容度、击球后的时机小字。
+ * 玩家的偏好（存在本机，设置页里改，各个玩法都读）：两个人各自的持拍手、击球宽容度、击球后的时机小字、
+ * 裁判报分的语言、球上的图案。
  * 以前分散在 rea-handed、rea-match、rea-versus、rea-practice 里，第一次读的时候从那里搬过来。
  * 观众声见 crowdVolume.ts，画面延迟补偿（按屏幕记）见 latency.ts。
  */
@@ -11,6 +14,32 @@ export interface Prefs {
   leniency: number;
   /** 击球后在画面下方小字提示时机 */
   timingHint: boolean;
+  /** 裁判报分：中文 / 英文 / 不报 */
+  announcer: AnnouncerLang;
+  /** 球上的图案（看得出转没转、往哪转） */
+  ballPattern: BallPattern;
+}
+
+export type AnnouncerLang = 'zh' | 'en' | 'off';
+export type { BallPattern };
+
+export const ANNOUNCER_TEXT: Record<AnnouncerLang, string> = {
+  zh: '中文',
+  en: '英文',
+  off: '不报',
+};
+export const BALL_PATTERN_TEXT: Record<BallPattern, string> = {
+  twotone: '双色球',
+  ring: '白球 + 环线',
+  dots: '白球 + 圆点',
+};
+
+const listeners = new Set<(p: Prefs) => void>();
+
+/** 偏好改了就告诉 listener（球的图案要马上换）；返回取消的函数 */
+export function onPrefsChange(listener: (p: Prefs) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 export const LENIENCY_LEVELS: readonly { v: number; text: string }[] = [
@@ -41,6 +70,8 @@ export function loadPrefs(): Prefs {
     ],
     leniency: p?.leniency ?? old.leniency ?? 0.6,
     timingHint: p?.timingHint ?? old.timingHint ?? true,
+    announcer: p?.announcer === 'en' || p?.announcer === 'off' ? p.announcer : 'zh',
+    ballPattern: p?.ballPattern === 'ring' || p?.ballPattern === 'dots' ? p.ballPattern : 'twotone',
   };
 }
 
@@ -50,6 +81,7 @@ export function savePrefs(p: Prefs): void {
   } catch {
     // 隐私模式等：不保存
   }
+  for (const f of listeners) f(p);
 }
 
 /** 改一项并存下来 */

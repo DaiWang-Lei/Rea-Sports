@@ -20,6 +20,10 @@ import {
 } from '@/render/Replay';
 import { CROWD_GAIN, loadCrowdVolume } from './shared/crowdVolume';
 import { SIM_DT } from '@/sim/constants';
+import { bindRendererPrefs } from './shared/rendererPrefs';
+import { loadPrefs } from './shared/prefs';
+import { announce } from '@/audio/Announcer';
+import { type Call, callText } from '@/audio/callText';
 
 interface Snapshot {
   ball: Vec3;
@@ -104,6 +108,7 @@ export class GameView {
       canvas.className = 'game-canvas';
       container.appendChild(canvas);
       this.renderer = new Renderer(canvas);
+      bindRendererPrefs(this.renderer);
       this.hud = new Hud(container, opts.names);
       this.sfx = new Sfx();
     }
@@ -120,6 +125,8 @@ export class GameView {
     this.opts = opts;
     this.renderer.setSplit(!!opts.split);
     this.setNames(opts.names);
+    // 比赛有裁判（练习、连续回击收起来）
+    this.renderer.umpire.visible = true;
   }
 
   /** 换上新的一局：观众回到平时的低语（上一局可能停在长回合的屏息里） */
@@ -134,6 +141,14 @@ export class GameView {
     this.sfx.setEcho(0);
     this.sfx.setCrowd(CROWD.calm, 0);
     this.renderer.crowd.mood(0);
+    this.renderer.umpire.setScore(sim.scoring.score, false);
+  }
+
+  /** 裁判报分：等欢呼起来一点再报（设置里可以选中文 / 英文 / 不报） */
+  private call(c: Call): void {
+    const lang = loadPrefs().announcer;
+    if (lang === 'off') return;
+    window.setTimeout(() => announce(callText(c, lang), lang), 700);
   }
 
   setNames(names: HudNames): void {
@@ -196,6 +211,8 @@ export class GameView {
     }
     if (steps === 12) this.acc = 0;
     for (const e of this.sim.drainEvents()) this.onEvent(e);
+    // 翻分牌跟着比分（得分时已经翻过；快进、换一局时这里补上）
+    this.renderer.umpire.setScore(this.sim.scoring.score);
     // 循环的观众声只在打球时放：连接、选对手、暂停、结算时淡出
     if (this.paused === this.crowdOn) {
       this.crowdOn = !this.paused;
@@ -426,6 +443,25 @@ export class GameView {
         this.sfx.crowd('ooh');
         break;
       case 'point': {
+        // 裁判：翻牌、举手指向得分的一方、报分（先报发球方；打平、局点、比赛结束）
+        const sc = this.sim.scoring;
+        this.renderer.umpire.point(e.winner);
+        this.renderer.umpire.setScore(e.score);
+        if (sc.result) {
+          const hi = Math.max(e.score.near, e.score.far);
+          const lo = Math.min(e.score.near, e.score.far);
+          this.call({ type: 'over', winner: hi, loser: lo });
+        } else {
+          const server = sc.server();
+          const receiver = server === 'near' ? 'far' : 'near';
+          this.call({
+            type: 'score',
+            server: e.score[server],
+            receiver: e.score[receiver],
+            gamePoint: sc.gamePointFor !== null,
+            tie: e.score.near === e.score.far && e.score.near >= this.sim.points - 1,
+          });
+        }
         // 得分：回声收掉、全场欢呼，再慢慢回到平时的低语
         const hit = e.reason === 'face' || e.reason === 'body';
         this.lastPointHit = hit;
@@ -462,6 +498,7 @@ export class GameView {
       }
       case 'let':
         this.hud.flash('擦网', '重新发球', 1.2);
+        this.call({ type: 'let' });
         break;
       case 'replay':
         this.hud.flash('这一分重打', '', 1.2);

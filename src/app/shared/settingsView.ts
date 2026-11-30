@@ -1,6 +1,6 @@
 /**
  * 设置面板（电视界面）：主菜单的「设置」和各个玩法暂停里的「设置」共用。一行一项「◀ 值 ▶」，左右改、立即生效、存在本机：
- * 1P / 2P 的持拍手、击球宽容度、时机提示、观众声、画面延迟补偿（按这块屏幕记）。
+ * 1P / 2P 的持拍手、击球宽容度、时机提示、观众声、裁判报分（中文 / 英文 / 不报）、球的图案、画面延迟补偿（按这块屏幕记）。
  * 从主菜单进来时多一项「手柄和手机」：看连着哪些设备、连新的 Joy-Con、手机二维码。
  * 还有暂停里的「重新校准」（calibrateView）。
  */
@@ -16,7 +16,16 @@ import {
   saveCrowdVolume,
 } from './crowdVolume';
 import { latencyMs, setLatencyMs } from './latency';
-import { LENIENCY_LEVELS, loadPrefs, type Prefs, savePrefs } from './prefs';
+import {
+  ANNOUNCER_TEXT,
+  type AnnouncerLang,
+  BALL_PATTERN_TEXT,
+  type BallPattern,
+  LENIENCY_LEVELS,
+  loadPrefs,
+  type Prefs,
+  savePrefs,
+} from './prefs';
 import { deviceWords } from './SetupFlow';
 
 export interface SettingsDeps {
@@ -60,6 +69,8 @@ export class SettingsPanel {
 }
 
 const hand = (h: 1 | -1) => (h === 1 ? '右手' : '左手');
+const CALLS: readonly AnnouncerLang[] = ['zh', 'en', 'off'];
+const BALLS: readonly BallPattern[] = ['twotone', 'ring', 'dots'];
 const cycle = <T>(list: readonly T[], cur: T, d: -1 | 1): T =>
   list[(Math.max(0, list.indexOf(cur)) + d + list.length) % list.length];
 
@@ -79,11 +90,12 @@ function settingsView(
     spinRow('len', '击球宽容度', len.text),
     spinRow('hint', '时机提示', p.timingHint ? '显示' : '不显示'),
     spinRow('crowd', '观众声', CROWD_TEXT[crowd]),
+    spinRow('call', '裁判报分', ANNOUNCER_TEXT[p.announcer]),
+    spinRow('ball', '球的图案', BALL_PATTERN_TEXT[p.ballPattern]),
     spinRow('lat', '画面延迟补偿', `${latencyMs()} ms`),
   ].join('');
   return {
     html: `<h2>设置</h2>${rows}
-      <p class="tv-note">画面延迟补偿：击球总显示「晚」就调大，总显示「早」就调小（按这块屏幕记）</p>
       <div class="tv-buttons tv-inline">
         ${deps.devices ? tvButton('devices', '手柄和手机') : ''}
         ${tvButton('back', '返回', true)}
@@ -113,6 +125,8 @@ function settingsView(
         saveCrowdVolume(v);
         deps.sfx.setCrowdLevel(CROWD_GAIN[v]);
       } else if (name === 'lat') setLatencyMs(latencyMs() + 10 * d);
+      else if (name === 'call') q.announcer = cycle(CALLS, q.announcer, d);
+      else if (name === 'ball') q.ballPattern = cycle(BALLS, q.ballPattern, d);
       if (name !== 'h0') savePrefs(q);
       deps.onChange?.(loadPrefs());
       redraw();
