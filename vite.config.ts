@@ -32,5 +32,7 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts'],
     environment: 'node',
+    // 很多测试要模拟好几局完整比赛（几秒钟），CI 机器快慢不一，默认的 5 秒上限会时过时不过
+    testTimeout: 30000,
   },
 });

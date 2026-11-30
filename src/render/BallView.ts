@@ -13,7 +13,13 @@ const TURN_AXIS = new THREE.Vector3();
 const TURN_Q = new THREE.Quaternion();
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
-const VISUAL_SCALE = 1.25;
+/**
+ * 球画得比真实大（物理、判定不变）：2026-11-30 从 1.25 倍加大到 1.6 倍（直径约 6.4cm）——
+ * 对面出手时 1.25 倍在 1080p 上只有约 12 像素，看不出图案转没转；1.6 倍约 15 像素。
+ * 球心画高 LIFT：放大后落台时下半截不会陷进台面
+ */
+const VISUAL_SCALE = 1.6;
+const LIFT = BALL.radius * (VISUAL_SCALE - 1);
 
 /** 球上的图案 */
 export type BallPattern = 'twotone' | 'ring' | 'dots';
@@ -181,7 +187,7 @@ export class BallView {
       this.lastT = NaN;
       return;
     }
-    this.ball.position.set(p.x, p.y, p.z);
+    this.ball.position.set(p.x, p.y, p.z + LIFT);
     this.turn(p, t);
 
     // 影子：在台面范围内投到台面上，否则投到地面
@@ -196,9 +202,10 @@ export class BallView {
 
     // 拖尾（球被「瞬移」回发球手里时清空，避免画出一条横穿球场的线）
     const lastP = this.history[this.history.length - 1]?.p;
-    if (lastP && Math.hypot(p.x - lastP.x, p.y - lastP.y, p.z - lastP.z) > 0.6)
+    if (lastP && Math.hypot(p.x - lastP.x, p.y - lastP.y, p.z + LIFT - lastP.z) > 0.6)
       this.history.length = 0;
-    this.history.push({ p: { ...p }, t });
+    // 拖尾跟着画出来的球心（抬高过的）
+    this.history.push({ p: { x: p.x, y: p.y, z: p.z + LIFT }, t });
     const st = TRAIL_STYLE[this.style];
     while (this.history.length > 2 && t - this.history[0].t > st.keep) this.history.shift();
     while (this.history.length > TRAIL_POINTS) this.history.shift();
