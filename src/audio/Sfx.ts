@@ -8,6 +8,7 @@
  *    低语滤掉高频，听着远一点、不像底噪。外加得分欢呼、长回合得分的大欢呼、回合打长了的一声「哦——」、
  *    回合打热了以后每一拍的一声齐喊「嘿！」。
  *    所有观众声走同一路总音量（setCrowdLevel，玩家设置的大 / 小 / 关）。
+ *  - 裁判的声音：Announcer 下载、解码，这里按段放（playClip）。
  * 浏览器要求用户点击后才能出声：第一次交互时调用 unlock()。素材在创建时就开始下载，解锁后解码。
  */
 import { clamp } from '@/core/math';
@@ -230,6 +231,17 @@ export class Sfx {
     osc.connect(g).connect(this.master!);
     osc.start(t);
     osc.stop(t + dur + 0.02);
+  }
+
+  /** 放别处解好的音频里的一段（裁判的声音）：delay 秒后开始，直接进总音量（不加回声，不受观众音量影响）；返回停掉它的函数 */
+  playClip(buf: AudioBuffer, offset: number, dur: number, delay = 0): () => void {
+    if (!this.ready) return () => {};
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(this.master!);
+    src.start(ctx.currentTime + delay, Math.max(0, offset), dur);
+    return () => src.stop();
   }
 
   /** 菜单音效：移动一下、确定（上扬两声）、返回（下降两声）、到头了（低音） */

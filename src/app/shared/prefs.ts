@@ -1,8 +1,9 @@
 import type { BallPattern } from '@/render/BallView';
+import { CALL_VOICES, type CallVoices, DEFAULT_VOICES } from '@/audio/callVoices';
 
 /**
  * 玩家的偏好（存在本机，设置页里改，各个玩法都读）：两个人各自的持拍手、击球宽容度、击球后的时机小字、
- * 裁判报分的语言、球上的图案。
+ * 裁判报分的语言和声音、球上的图案。
  * 以前分散在 rea-handed、rea-match、rea-versus、rea-practice 里，第一次读的时候从那里搬过来。
  * 观众声见 crowdVolume.ts，画面延迟补偿（按屏幕记）见 latency.ts。
  */
@@ -16,6 +17,8 @@ export interface Prefs {
   timingHint: boolean;
   /** 裁判报分：中文 / 英文 / 不报 */
   announcer: AnnouncerLang;
+  /** 裁判的声音（中文、英文各记一个） */
+  callVoice: CallVoices;
   /** 球上的图案（看得出转没转、往哪转） */
   ballPattern: BallPattern;
 }
@@ -71,6 +74,10 @@ export function loadPrefs(): Prefs {
     leniency: p?.leniency ?? old.leniency ?? 0.6,
     timingHint: p?.timingHint ?? old.timingHint ?? true,
     announcer: p?.announcer === 'en' || p?.announcer === 'off' ? p.announcer : 'zh',
+    callVoice: {
+      zh: CALL_VOICES.zh.find((v) => v === p?.callVoice?.zh) ?? DEFAULT_VOICES.zh,
+      en: CALL_VOICES.en.find((v) => v === p?.callVoice?.en) ?? DEFAULT_VOICES.en,
+    },
     ballPattern: p?.ballPattern === 'ring' || p?.ballPattern === 'dots' ? p.ballPattern : 'twotone',
   };
 }

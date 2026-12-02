@@ -57,3 +57,8 @@ src/render/avatar/kenney/ 人物模型与贴图：Kenney「Animated Characters P
 （https://kenney.nl/assets/animated-characters-1），CC0 1.0（公有领域，无需署名）。
 原始 FBX 转成了 glb（去掉动画），四张衣服贴图原样使用。
 --------------------------------------------------------------------------------
+
+--------------------------------------------------------------------------------
+src/audio/calls/ 裁判报分的人声：用 Kokoro 生成（scripts/gen-calls.py），https://github.com/hexgrad/kokoro
+模型 hexgrad/Kokoro-82M（英文）、hexgrad/Kokoro-82M-v1.1-zh（中文），Apache License 2.0。
+--------------------------------------------------------------------------------

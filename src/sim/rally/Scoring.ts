@@ -5,6 +5,9 @@
  */
 import { otherSide, type Side } from '../constants';
 
+/** 比赛默认的平局分：双方都到 20 分就判平局（WSR 是 20:20） */
+export const DRAW_AT = 20;
+
 export interface ScoreConfig {
   target: number;
   drawAt: number | null;

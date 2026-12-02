@@ -22,8 +22,8 @@ import { CROWD_GAIN, loadCrowdVolume } from './shared/crowdVolume';
 import { SIM_DT } from '@/sim/constants';
 import { bindRendererPrefs } from './shared/rendererPrefs';
 import { loadPrefs } from './shared/prefs';
-import { announce } from '@/audio/Announcer';
-import { type Call, callText } from '@/audio/callText';
+import { Announcer } from '@/audio/Announcer';
+import { type Call, pointCall } from '@/audio/callText';
 
 interface Snapshot {
   ball: Vec3;
@@ -68,6 +68,8 @@ export class GameView {
   readonly renderer: Renderer;
   readonly hud: Hud;
   readonly sfx: Sfx;
+  /** 裁判报分 */
+  private readonly announcer: Announcer;
   sim: MatchSim;
   timeScale = 1;
   /** 暂停：照常渲染，但不推进仿真 */
@@ -118,6 +120,8 @@ export class GameView {
     this.prev = this.snapshot();
     this.sfx.setCrowd(CROWD.calm, 0);
     this.sfx.setCrowdLevel(CROWD_GAIN[loadCrowdVolume()]);
+    this.announcer = new Announcer(this.sfx);
+    this.prepareCalls();
   }
 
   /** 换一套选项（对打里切换 1 人 / 2 人时共用同一个画面） */
@@ -142,13 +146,20 @@ export class GameView {
     this.sfx.setCrowd(CROWD.calm, 0);
     this.renderer.crowd.mood(0);
     this.renderer.umpire.setScore(sim.scoring.score, false);
+    this.announcer.hush();
+    this.prepareCalls();
   }
 
-  /** 裁判报分：等欢呼起来一点再报（设置里可以选中文 / 英文 / 不报） */
+  /** 裁判报分：等欢呼起来一点再报（设置里选中文 / 英文 / 不报和声音） */
   private call(c: Call): void {
-    const lang = loadPrefs().announcer;
-    if (lang === 'off') return;
-    window.setTimeout(() => announce(callText(c, lang), lang), 700);
+    const p = loadPrefs();
+    if (p.announcer !== 'off') void this.announcer.say(p.callVoice[p.announcer], c, 0.7);
+  }
+
+  /** 先把裁判的声音下载好 */
+  private prepareCalls(): void {
+    const p = loadPrefs();
+    if (p.announcer !== 'off') this.announcer.prepare(p.callVoice[p.announcer]);
   }
 
   setNames(names: HudNames): void {
@@ -444,24 +455,9 @@ export class GameView {
         break;
       case 'point': {
         // 裁判：翻牌、举手指向得分的一方、报分（先报发球方；打平、局点、比赛结束）
-        const sc = this.sim.scoring;
         this.renderer.umpire.point(e.winner);
         this.renderer.umpire.setScore(e.score);
-        if (sc.result) {
-          const hi = Math.max(e.score.near, e.score.far);
-          const lo = Math.min(e.score.near, e.score.far);
-          this.call({ type: 'over', winner: hi, loser: lo });
-        } else {
-          const server = sc.server();
-          const receiver = server === 'near' ? 'far' : 'near';
-          this.call({
-            type: 'score',
-            server: e.score[server],
-            receiver: e.score[receiver],
-            gamePoint: sc.gamePointFor !== null,
-            tie: e.score.near === e.score.far && e.score.near >= this.sim.points - 1,
-          });
-        }
+        this.call(pointCall(this.sim.scoring));
         // 得分：回声收掉、全场欢呼，再慢慢回到平时的低语
         const hit = e.reason === 'face' || e.reason === 'body';
         this.lastPointHit = hit;

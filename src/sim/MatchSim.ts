@@ -27,7 +27,7 @@ import type { MoverLimits } from './players/Mover';
 import { RemotePlayer } from './players/RemotePlayer';
 import { tossPhysics, tossSpeed } from './players/serveToss';
 import { type PointReason, Referee, type RefereeInput, type RefereeOutput } from './rally/Referee';
-import { type GameResult, Scoring } from './rally/Scoring';
+import { DRAW_AT, type GameResult, Scoring } from './rally/Scoring';
 import {
   buildServe,
   buildShot,
@@ -224,7 +224,7 @@ export class MatchSim implements BrainHost {
     this.points = opts.points ?? 6;
     this.scoring = new Scoring({
       target: this.points,
-      drawAt: opts.drawAt === undefined ? 20 : opts.drawAt,
+      drawAt: opts.drawAt === undefined ? DRAW_AT : opts.drawAt,
       firstServer: opts.firstServer ?? 'near',
     });
     this.remoteSide = opts.remote ?? null;

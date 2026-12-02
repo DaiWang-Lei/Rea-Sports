@@ -1,10 +1,14 @@
 /**
  * 设置面板（电视界面）：主菜单的「设置」和各个玩法暂停里的「设置」共用。一行一项「◀ 值 ▶」，左右改、立即生效、存在本机：
- * 1P / 2P 的持拍手、击球宽容度、时机提示、观众声、裁判报分（中文 / 英文 / 不报）、球的图案、画面延迟补偿（按这块屏幕记）。
+ * 1P / 2P 的持拍手、击球宽容度、时机提示、观众声、裁判报分（中文 / 英文 / 不报）和裁判的声音（换的时候报一句听听）、
+ * 球的图案、画面延迟补偿（按这块屏幕记）。
  * 从主菜单进来时多一项「手柄和手机」：看连着哪些设备、连新的 Joy-Con、手机二维码。
  * 还有暂停里的「重新校准」（calibrateView）。
  */
 import QRCode from 'qrcode';
+import { Announcer } from '@/audio/Announcer';
+import type { Call } from '@/audio/callText';
+import { CALL_VOICES, voiceName } from '@/audio/callVoices';
 import type { Sfx } from '@/audio/Sfx';
 import { type OverlayView, spinRow, type TvOverlay, tvButton } from '@/ui/tv/TvOverlay';
 import type { MotionInput } from '../input/MotionInput';
@@ -69,6 +73,8 @@ export class SettingsPanel {
 }
 
 const hand = (h: 1 | -1) => (h === 1 ? '右手' : '左手');
+/** 换裁判的语言或声音时报这一句听听 */
+const SAMPLE_CALL: Call = { type: 'score', server: 10, receiver: 9, gamePoint: true, tie: false };
 const CALLS: readonly AnnouncerLang[] = ['zh', 'en', 'off'];
 const BALLS: readonly BallPattern[] = ['twotone', 'ring', 'dots'];
 const cycle = <T>(list: readonly T[], cur: T, d: -1 | 1): T =>
@@ -84,18 +90,20 @@ function settingsView(
     Math.abs(b.v - p.leniency) < Math.abs(a.v - p.leniency) ? b : a
   );
   const crowd = loadCrowdVolume();
+  const lang = p.announcer;
   const rows = [
     spinRow('h0', deps.players > 1 ? '1P 持拍手' : '持拍手', hand(p.handed[0])),
     deps.players > 1 ? spinRow('h1', '2P 持拍手', hand(p.handed[1])) : '',
     spinRow('len', '击球宽容度', len.text),
     spinRow('hint', '时机提示', p.timingHint ? '显示' : '不显示'),
     spinRow('crowd', '观众声', CROWD_TEXT[crowd]),
-    spinRow('call', '裁判报分', ANNOUNCER_TEXT[p.announcer]),
+    spinRow('call', '裁判报分', ANNOUNCER_TEXT[lang]),
+    lang === 'off' ? '' : spinRow('voice', '裁判声音', voiceName(p.callVoice[lang])),
     spinRow('ball', '球的图案', BALL_PATTERN_TEXT[p.ballPattern]),
     spinRow('lat', '画面延迟补偿', `${latencyMs()} ms`),
   ].join('');
   return {
-    html: `<h2>设置</h2>${rows}
+    html: `<h2>设置</h2><div class="tv-list">${rows}</div>
       <div class="tv-buttons tv-inline">
         ${deps.devices ? tvButton('devices', '手柄和手机') : ''}
         ${tvButton('back', '返回', true)}
@@ -126,12 +134,25 @@ function settingsView(
         deps.sfx.setCrowdLevel(CROWD_GAIN[v]);
       } else if (name === 'lat') setLatencyMs(latencyMs() + 10 * d);
       else if (name === 'call') q.announcer = cycle(CALLS, q.announcer, d);
-      else if (name === 'ball') q.ballPattern = cycle(BALLS, q.ballPattern, d);
+      else if (name === 'voice' && lang !== 'off') {
+        if (lang === 'zh') q.callVoice.zh = cycle(CALL_VOICES.zh, q.callVoice.zh, d);
+        else q.callVoice.en = cycle(CALL_VOICES.en, q.callVoice.en, d);
+      } else if (name === 'ball') q.ballPattern = cycle(BALLS, q.ballPattern, d);
       if (name !== 'h0') savePrefs(q);
+      if ((name === 'call' || name === 'voice') && q.announcer !== 'off')
+        void announcer(deps.sfx).say(q.callVoice[q.announcer], SAMPLE_CALL);
       deps.onChange?.(loadPrefs());
       redraw();
     },
   };
+}
+
+/** 设置里试听用的（每个音效对象一个：连着按几下只报最后一个声音） */
+const announcers = new WeakMap<Sfx, Announcer>();
+function announcer(sfx: Sfx): Announcer {
+  let a = announcers.get(sfx);
+  if (!a) announcers.set(sfx, (a = new Announcer(sfx)));
+  return a;
 }
 
 /** 手柄和手机：连着哪些设备、连新的 Joy-Con（要用鼠标点）、手机二维码 */

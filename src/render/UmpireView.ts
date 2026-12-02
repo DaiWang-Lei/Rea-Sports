@@ -30,14 +30,53 @@ function shadowed<T extends THREE.Mesh>(m: T): T {
   return m;
 }
 
+/**
+ * 一块牌怎么翻（纯逻辑）：要显示的数字变了才翻，同一个数字重复给（每帧都会给一遍）不打断正在翻的；
+ * 合上一半时换成新数字。时间倒回去（换了一局，仿真时间从头算）就直接翻完。
+ */
+export class CardFlip {
+  /** 牌面上现在的数字 */
+  shown: number;
+  /** 翻完以后的数字 */
+  private target: number;
+  private t0 = NaN;
+
+  constructor(v: number) {
+    this.shown = this.target = v;
+  }
+
+  set(v: number, animate: boolean, t: number): void {
+    if (v === this.target) return;
+    this.target = v;
+    if (!animate) {
+      this.t0 = NaN;
+      this.shown = v;
+      return;
+    }
+    // 正在合上的牌接着合，打开时换上的就是新数字；已经在打开了就重新翻一次
+    if (Number.isNaN(this.t0) || (t - this.t0) / FLIP_S >= 0.5) this.t0 = t;
+  }
+
+  /** 推进到时刻 t，返回牌面的纵向缩放（1 = 完全打开） */
+  update(t: number): number {
+    if (Number.isNaN(this.t0)) return 1;
+    const k = (t - this.t0) / FLIP_S;
+    if (k >= 0.5 || k < 0) this.shown = this.target;
+    if (k >= 1 || k < 0) {
+      this.t0 = NaN;
+      return 1;
+    }
+    return Math.max(0.02, Math.abs(Math.cos(k * Math.PI)));
+  }
+}
+
 /** 一块数字牌：彩色底、白色大数字 */
 class NumberCard {
   readonly mesh: THREE.Mesh;
   private readonly canvas = document.createElement('canvas');
   private readonly tex: THREE.CanvasTexture;
-  private value = -1;
-  private pending = -1;
-  private flipT = NaN;
+  private readonly flip = new CardFlip(0);
+  private drawn = -1;
 
   constructor(private readonly color: string) {
     this.canvas.width = 128;
@@ -48,35 +87,27 @@ class NumberCard {
       new THREE.PlaneGeometry(0.3, 0.3),
       new THREE.MeshBasicMaterial({ map: this.tex })
     );
-    this.draw(0);
+    this.draw();
   }
 
   set(v: number, animate: boolean, t: number): void {
-    if (v === this.value && Number.isNaN(this.flipT)) return;
+    this.flip.set(v, animate, t);
     if (!animate) {
-      this.flipT = NaN;
       this.mesh.scale.y = 1;
-      this.draw(v);
-      return;
+      this.draw();
     }
-    this.pending = v;
-    this.flipT = t;
   }
 
   update(t: number): void {
-    if (Number.isNaN(this.flipT)) return;
-    const k = (t - this.flipT) / FLIP_S;
-    if (k >= 0.5 && this.pending !== this.value) this.draw(this.pending);
-    if (k >= 1 || k < 0) {
-      this.mesh.scale.y = 1;
-      this.flipT = NaN;
-      return;
-    }
-    this.mesh.scale.y = Math.max(0.02, Math.abs(Math.cos(k * Math.PI)));
+    this.mesh.scale.y = this.flip.update(t);
+    this.draw();
   }
 
-  private draw(v: number): void {
-    this.value = v;
+  /** 牌面数字变了才重画 */
+  private draw(): void {
+    const v = this.flip.shown;
+    if (v === this.drawn) return;
+    this.drawn = v;
     const g = this.canvas.getContext('2d')!;
     g.fillStyle = this.color;
     g.fillRect(0, 0, 128, 128);

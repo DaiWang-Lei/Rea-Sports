@@ -65,6 +65,8 @@ export class FocusNav {
     this.current?.classList.remove('tv-focused');
     this.current = el;
     el?.classList.add('tv-focused');
+    // 在放不下、上下滚的一列里（设置）：滚到能看见这一项
+    if (el?.parentElement?.closest('.tv-list')) el.scrollIntoView({ block: 'nearest' });
     if (sound && el) this.opts.sound?.('move');
   }
 

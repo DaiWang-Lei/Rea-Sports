@@ -504,6 +504,29 @@
   white-space: nowrap;
 }
 
+/* 一列设置：面板放不下时这一列在面板里上下滚、跟着焦点走，标题和按钮不动 */
+.tv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1.6vh;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+  /* 焦点那一行会放大、加外框：四周留出地方不被裁掉，滚动时也停在留白里面；滚出去的行在上下边上淡出，不是一刀切 */
+  padding: 2.4vh 2.6vh;
+  margin: -2.4vh -2.6vh;
+  scroll-padding-block: 2.4vh;
+  mask-image: linear-gradient(transparent, #000 1.2vh, #000 calc(100% - 1.2vh), transparent);
+}
+
+.tv-list::-webkit-scrollbar {
+  display: none;
+}
+
+.tv-panel > :not(.tv-list) {
+  flex-shrink: 0;
+}
+
 /* 「◀ 值 ▶」一行设置 */
 .tv-spin {
   display: flex;
